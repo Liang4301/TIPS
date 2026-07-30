@@ -1,0 +1,23 @@
+[project]
+name = "trading-benchmark"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "bs4>=0.0.2",
+    "ipykernel>=6.30.0",
+    # "mamba-ssm>=2.2.6.post3",
+    "omegaconf>=2.3.0",
+    "pandas>=2.3.1",
+    "pyqlib>=0.9.6",
+    "qlib>=0.0.2.dev20",
+    "requests>=2.32.4",
+    "seaborn>=0.13.2",
+    "torch==2.4.0",
+    "torch-geometric>=2.7.0",
+    "tqdm>=4.67.1",
+    "wandb==0.21.3",
+    "wbx>=0.1.0",
+    "yfinance>=0.2.65",
+]

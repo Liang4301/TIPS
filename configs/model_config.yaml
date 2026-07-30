@@ -1,0 +1,485 @@
+mlp:
+  input_dim: 160
+  output_dim: 1
+  hidden_dim: 256
+  act: "LeakyReLU"
+  dropout: 0.0
+tcn:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 4
+  dropout: 0.0
+gru:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+lstm:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 256
+  num_layers: 4
+  num_heads: 4
+  dropout: 0.0
+gat:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+gcn:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+hgnn:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+graphsage:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+hypergcn:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+hypergat:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+hypersage:
+  e_layers: 2
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  dropout: 0.0
+  base_model: "GRU"
+  adjacency_type: "default"
+patchtst:
+  seq_len: 20
+  pred_len: 1
+  e_layers: 2
+  factor: 3
+  enc_in: 8
+  patch_len: 2
+  stride: 1
+  c_out: 1
+  d_model: 64
+  d_ff: 256
+  n_heads: 4
+  dropout: 0.0
+  activation: 'gelu'
+mamba:
+  e_layers: 1
+  enc_in: 8
+  c_out: 1
+  d_model: 32
+  d_ff: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+timemixer:
+  seq_len: 20
+  pred_len: 1
+  e_layers: 2
+  enc_in: 8
+  down_sampling_window: 2
+  channel_independence: True
+  moving_avg: 25
+  down_sampling_layers: 3
+  decomp_method: 'moving_avg'
+  down_sampling_method: 'avg'
+  embed: 'timeF'
+  freq: 'd'
+  c_out: 1
+  d_model: 64
+  d_ff: 256
+  dropout: 0.0
+  top_k: 5
+localformer:
+  enc_in: 8
+  d_model: 64
+  e_layers: 2
+  dropout: 0.0
+  nhead: 4
+autoformer:
+  e_layers: 2
+  seq_len: 20
+  label_len: 10
+  pred_len: 1
+  enc_in: 8
+  c_out: 1
+  moving_avg: 5
+  d_model: 64
+  embed: "timeF"
+  freq: "d"
+  factor: 3
+  dropout: 0.1
+  activation: "relu"
+dlinear:
+  seq_len: 20
+  pred_len: 1
+  enc_in: 8
+itransformer:
+  e_layers: 2
+  seq_len: 20
+  pred_len: 1
+  output_attention: false
+  use_norm: true
+  d_model: 64
+  n_heads: 4
+  factor: 3
+  dropout: 0.1
+  activation: "gelu"
+modern_tcn:
+  seq_len: 20
+  c_in: 8
+  kernel_size: 2
+  stride: 1
+  target_window: 1
+  dims: [64]
+  e_layers: [2]
+  large_size: [7]
+  small_size: [3]
+  nvars: 20
+  downsample_ratio: 2
+  ffn_ratio: 4
+  dropout: 0.1
+mambaformer_v2:
+  pred_len: 1
+  dec_in: 8
+  d_model: 64
+  embed: "timeF"
+  freq: "d"
+  dropout: 0.1
+  d_state: 16
+  d_conv: 4
+  factor: 1
+  e_layers: 1
+  n_heads: 4
+  c_out: 1
+cross_gru:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  num_heads: 4
+  num_layers: 2
+  dropout: 0.0
+cross_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+gru_attn_only:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  sthan_sr_ver: false
+  rnn_model: "GRU"
+gru_transformer:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+gru_transformer_gate:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+gru_transformer_concat:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+gru_transformer_hybrid:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+temporal_expert:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.0
+rnn_attn_transformer:
+  base_model: "RNNAttn"
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+gru_attn_cross:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  num_heads: 4
+  sthan_sr_ver: false
+gru_attn_only_hawkes:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  sthan_sr_ver: false
+  rnn_model: "GRU"
+gru_attn_cross_hawkes:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  num_heads: 4
+  sthan_sr_ver: false
+lstm_attn_only:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  sthan_sr_ver: false
+  rnn_model: "lstm"
+lstm_attn_only_hawkes:
+  input_dim: 8
+  hidden_dim: 64
+  output_dim: 1
+  n_layers: 2
+  dropout: 0.0
+  sthan_sr_ver: true
+  rnn_model: "lstm"
+stockmixer:
+  n_stocks: 0
+  seq_len: 20
+  input_dim: 8
+  market: 20
+gru_transformer_simple:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.0
+  mask_type: "none"
+mamba_transformer_simple:
+  num_layers: 1
+  d_feat: 8
+  hidden_size: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+  mask_type: "none"
+transformer_gru:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.0
+transformer_mamba:
+  num_layers: 1
+  d_feat: 8
+  hidden_size: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+gruformer:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.0
+mambaformer:
+  num_layers: 1
+  d_feat: 8
+  hidden_size: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+gruformer_causal:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.0
+  mask_type: "causal"
+mambaformer_causal:
+  num_layers: 1
+  d_feat: 8
+  hidden_size: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+  mask_type: "causal"
+stack_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 1
+  num_heads: 4
+  dropout: 0.0
+  tfm_type: "base"
+stack_transformer_rpb:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 1
+  num_heads: 4
+  dropout: 0.0
+  tfm_type: "rpb"
+stack_transformer_rev:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 1
+  num_heads: 4
+  dropout: 0.0
+  tfm_type: "base"
+stack_transformer_rev_rpb:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 1
+  num_heads: 4
+  dropout: 0.0
+  tfm_type: "rpb"
+gru_transformer_simple_causal:
+  d_feat: 8
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.0
+  mask_type: "causal"
+mamba_transformer_simple_causal:
+  num_layers: 1
+  d_feat: 8
+  hidden_size: 64
+  d_state: 16
+  d_conv: 4
+  expand: 2
+  dropout: 0.1
+  noise_level: 0.0
+  mask_type: "causal"
+tcn_ksz3_nonorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 3
+  dropout: 0.0
+  norm: "none"
+tcn_ksz4_nonorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 4
+  dropout: 0.0
+  norm: "none"
+tcn_ksz3_layernorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 3
+  dropout: 0.0
+  norm: "layer"
+tcn_ksz4_layernorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 4
+  dropout: 0.0
+  norm: "layer"
+tcn_ksz3_batchnorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 3
+  dropout: 0.0
+  norm: "batch"
+tcn_ksz4_batchnorm:
+  enc_in: 8
+  c_out: 1
+  d_model: 64
+  d_ff: 64
+  e_layers: 2
+  kernel_size: 4
+  dropout: 0.0
+  norm: "batch"
+tcn_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  e_layers: 1
+  kernel_size: 4
+  dropout: 0.0
+patch_transformer:
+  patch_len: 2
+  seq_len: 40
+  stride: 1
+  n_features: 8
+  d_model: 64
+  n_heads: 4
+  n_layers: 2
+  dropout: 0.0
+new_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+  mask_type: "causal_rpb"

@@ -1,0 +1,22 @@
+wandb_project_name: "tips_teachers"
+wandb: true
+inference_only: false
+ma_windows:
+  - 5
+  - 10
+  - 20
+target_range: 5
+add_daily_norm: false
+seq_len: 20
+norm_index: 5
+norm_type: "std"
+device: "cuda"
+batch_size: 64
+n_epochs: 100
+lr: 0.001
+patience: 100
+k: 5
+train_start: "2008-01-04"
+val_start: "2020-01-01"
+test_start: "2021-01-01"
+test_end: "2024-12-30"
