@@ -1,6 +1,21 @@
+defaults:
+  - model_config@model_conf
+  - _self_
+
 wandb_project_name: "tips_teachers"
 wandb: true
 inference_only: false
+seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+markets:
+  - "csi300"
+  - "csi500"
+  - "ni225"
+  - "sp500"
 ma_windows:
   - 5
   - 10
@@ -20,3 +35,14 @@ train_start: "2008-01-04"
 val_start: "2020-01-01"
 test_start: "2021-01-01"
 test_end: "2024-12-30"
+
+hydra:
+  job:
+    # Keep the launch directory so that data/, model/ and output/ stay relative
+    # to the repository root.
+    chdir: false
+  run:
+    dir: logs/${hydra.job.name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: logs/${hydra.job.name}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

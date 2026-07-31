@@ -9,6 +9,8 @@ data/*
 wandb/*
 model/*
 output/*
+logs/
+multirun/
 test/
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -1,8 +1,10 @@
-from typing import Any, List
+import os
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import numpy as np
 import pandas as pd
+from torch.optim.swa_utils import AveragedModel, SWALR
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -27,9 +29,71 @@ class Trainer:
         self.expr_name = expr_name
         self.wandb = wandb_project
 
+    @property
+    def eval_model(self) -> Any:
+        """The module used for inference. Subclasses may average/swap weights."""
+        return self.model
+
     def _load_model(self, model_path: str) -> None:
         self.model.load_state_dict(torch.load(model_path, map_location=self.device))
         self.model.to(self.device)
+
+    def _collect_predictions(
+        self, loader: DataLoader, progress: bool = False
+    ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+        """
+        Run inference over a loader.
+
+        preds.shape [b, s, t, a], next_rets.shape [b, s, 1] (None when the
+        loader carries no next-return, e.g. the train split).
+        """
+        self.eval_model.eval()
+        full_pred, full_next_ret = [], []
+
+        with torch.no_grad():
+            for feat, _, next_ret in tqdm(loader) if progress else loader:
+                model_output = self.eval_model(feat.to(self.device))
+
+                if isinstance(model_output, tuple):
+                    pred = model_output[0]
+                else:
+                    pred = model_output
+
+                if len(pred.shape) == 2:
+                    pred = pred.unsqueeze(-1).unsqueeze(-1)
+
+                full_pred.append(pred.cpu().numpy())
+                full_next_ret.append(
+                    next_ret.cpu().numpy() if next_ret.numel() > 0 else None
+                )
+
+        preds = np.concatenate(full_pred, axis=0)
+        next_rets = (
+            np.concatenate(full_next_ret, axis=0)
+            if full_next_ret[0] is not None
+            else None
+        )
+
+        return preds, next_rets
+
+    def _evaluate(
+        self, loader: DataLoader, k: int, target: int, progress: bool = False
+    ) -> Tuple[np.ndarray, np.ndarray, Dict[str, float]]:
+        """Predict on a loader and score the resulting top-k portfolio."""
+        preds, next_rets = self._collect_predictions(loader, progress=progress)
+        sliding_rets = calculate_portfolio_returns_sliding(
+            preds, next_rets, k=k, prediction_windows=target
+        )
+        metrics = pd.DataFrame([get_metrics(rets) for rets in sliding_rets])
+        average_metrics = {col: float(metrics[col].mean()) for col in metrics.columns}
+
+        return preds, sliding_rets, average_metrics
+
+    def predict(self, loader: DataLoader) -> np.ndarray:
+        """Raw predictions for a split, in loader order. Requires shuffle=False."""
+        preds, _ = self._collect_predictions(loader)
+
+        return preds
 
     def _compute_loss(self, pred: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
         _, _, n_targets, n_alphas = pred.shape
@@ -67,7 +131,7 @@ class Trainer:
         with tqdm(total=n_epochs, desc="Training Progress", unit="epoch") as pbar:
             for epoch in range(n_epochs):
                 self.model.train(True)
-                epoch_loss = 0.0
+                epoch_loss: float = 0.0
 
                 for i, (tr_feat, tr_label, _) in enumerate(train_loader):
                     tr_feat, tr_label = (
@@ -110,11 +174,10 @@ class Trainer:
 
                 self.model.eval()
 
-                epoch_val_loss = 0.0
+                epoch_val_loss: float = 0.0
 
                 with torch.no_grad():
                     full_val_pred, full_val_next_ret = [], []
-                    gate_sys_list, gate_unsys_list, final_gate_list = [], [], []
 
                     for val_feat, val_label, val_next_ret in valid_loader:
                         val_feat, val_label = (
@@ -124,14 +187,7 @@ class Trainer:
                         model_output = self.model(val_feat)
 
                         if isinstance(model_output, tuple):
-                            val_pred, gate_dict = model_output
-                            gate_sys_list.append(
-                                gate_dict["systematic_weight"].detach()
-                            )
-                            gate_unsys_list.append(
-                                gate_dict["unsystematic_weight"].detach()
-                            )
-                            final_gate_list.append(gate_dict["final_gate"].detach())
+                            val_pred = model_output[0]
                         else:
                             val_pred = model_output
 
@@ -171,32 +227,13 @@ class Trainer:
                     ):
                         average_metrics = average_metrics.to_dict()
 
-                epoch_gate_dict = None
-                if gate_sys_list:
-                    # gate_sys: [1, t, 1] - just use the first one (market-level, same for all batches)
-                    # gate_unsys: [b*s, t, 1] - concatenate along dim 0 (batch*stock dimension)
-                    # final_gate: [t, b*s, 1] - concatenate along dim 1 (batch*stock dimension)
-                    epoch_gate_dict = {
-                        "gate_sys": gate_sys_list[
-                            0
-                        ],  # Market-level, same across batches
-                        "gate_unsys": torch.cat(gate_unsys_list, dim=0),
-                        "final_gate": torch.cat(final_gate_list, dim=1),
-                    }
-
                 if self.wandb is not None:
                     wandb_recorder(
                         wandb=self.wandb,
                         epoch=epoch,
-                        alpha=(
-                            self.model.gate_score.item()
-                            if hasattr(self.model, "gate_score")
-                            else 0.0
-                        ),
                         train_loss=epoch_loss,
-                        valid_loss=epoch_val_loss,  # No validation loss in this context
+                        valid_loss=epoch_val_loss,
                         valid_metrics=average_metrics,
-                        gate_dict=epoch_gate_dict,
                     )
 
                 early_stopping(average_metrics["AR"], self.expr_name, self.model)
@@ -227,46 +264,9 @@ class Trainer:
         if inference_only:
             self._load_model(f"model/{self.expr_name}/{model_path}")
 
-        self.model.eval()
-        full_test_pred, full_test_next_ret = [], []
-
-        with torch.no_grad():
-            for te_feat, te_label, te_next_ret in tqdm(test_loader):
-                te_feat, te_label = te_feat.to(self.device), te_label.to(self.device)
-                model_output = self.model(te_feat)
-
-                if isinstance(model_output, tuple):
-                    te_pred = model_output[0]
-                else:
-                    te_pred = model_output
-
-                if len(te_pred.shape) == 2:
-                    te_pred = te_pred.unsqueeze(-1).unsqueeze(-1)
-
-                full_test_pred.append(te_pred.cpu().numpy())
-                full_test_next_ret.append(
-                    te_next_ret.cpu().numpy() if te_next_ret is not None else None
-                )
-
-            full_test_pred = np.concatenate(full_test_pred, axis=0)
-            full_test_next_ret = (
-                np.concatenate(full_test_next_ret, axis=0)
-                if full_test_next_ret[0] is not None
-                else None
-            )
-            sliding_rets = calculate_portfolio_returns_sliding(
-                full_test_pred,
-                full_test_next_ret,
-                k=k,
-                prediction_windows=target,
-            )
-            average_metrics = pd.DataFrame(
-                [get_metrics(sliding_rets[i]) for i in range(len(sliding_rets))]
-            ).mean(axis=0)
-            if isinstance(average_metrics, pd.Series) or isinstance(
-                average_metrics, pd.DataFrame
-            ):
-                average_metrics = average_metrics.to_dict()
+        full_test_pred, sliding_rets, average_metrics = self._evaluate(
+            test_loader, k=k, target=target, progress=True
+        )
 
         print(f"Test Metrics:\n {average_metrics}")
 
@@ -294,3 +294,160 @@ class Trainer:
         print("Testing complete.")
 
         return full_test_pred
+
+
+class DistillTrainer(Trainer):
+    """
+    Stage-2 trainer: fit a single student on the teacher ensemble's predictions.
+
+    Differences from `Trainer`: the label is a pseudo-label (no ground truth
+    involved), the objective is a listwise ranking loss that is *minimized*
+    rather than a correlation that is maximized, there is no early stopping,
+    and the reported model is a stochastic weight average of the tail epochs.
+    """
+
+    def __init__(
+        self,
+        model: Any,
+        optimizer: Any,
+        loss_fn: Any,
+        expr_name: str = "default",
+        device: str = "cpu",
+        wandb_project: Any = None,
+        swa_start: Optional[int] = None,
+        swa_lr: float = 1e-3,
+    ) -> None:
+        super().__init__(
+            model=model,
+            optimizer=optimizer,
+            loss_fn=loss_fn,
+            expr_name=expr_name,
+            device=device,
+            wandb_project=wandb_project,
+        )
+        self.swa_start = swa_start
+        self.swa_model = AveragedModel(model) if swa_start is not None else None
+        self.swa_scheduler = (
+            SWALR(optimizer, swa_lr=swa_lr) if swa_start is not None else None
+        )
+
+    @property
+    def eval_model(self) -> Any:
+        return self.model if self.swa_model is None else self.swa_model
+
+    def _load_model(self, model_path: str) -> None:
+        if self.swa_model is None:
+            super()._load_model(model_path)
+        else:
+            self.swa_model.load_state_dict(
+                torch.load(model_path, map_location=self.device)
+            )
+            self.swa_model.to(self.device)
+
+    def distill(
+        self,
+        train_loader: DataLoader,
+        n_epochs: int,
+        model_path: str,
+        k: int,
+        target: int,
+        valid_loader: Optional[DataLoader] = None,
+        full_batch_size: int = 256,
+    ) -> None:
+        """
+        `train_loader` must yield (feat, pseudo_label, _); `valid_loader` is
+        only used for monitoring and never influences the saved weights.
+        """
+        if train_loader.batch_size:
+            accumulate_steps = max(1, int(full_batch_size / train_loader.batch_size))
+        else:
+            raise ValueError("train_loader must have a defined batch_size")
+
+        if self.swa_start is not None and self.swa_start >= n_epochs:
+            raise ValueError(
+                f"swa_start ({self.swa_start}) must be smaller than n_epochs "
+                f"({n_epochs}); otherwise no weights are ever averaged."
+            )
+
+        with tqdm(total=n_epochs, desc="Distillation Progress", unit="epoch") as pbar:
+            for epoch in range(n_epochs):
+                self.model.train(True)
+                epoch_loss = 0.0
+
+                for i, (tr_feat, tr_pseudo, _) in enumerate(train_loader):
+                    tr_feat, tr_pseudo = (
+                        tr_feat.to(self.device),
+                        tr_pseudo.to(self.device),
+                    )
+                    model_output = self.model(tr_feat)
+
+                    if isinstance(model_output, tuple):
+                        tr_pred = model_output[0]
+                    else:
+                        tr_pred = model_output
+
+                    batch_loss = self.loss_fn(tr_pred, tr_pseudo, softmax=True)
+                    assert not torch.isnan(batch_loss).any(), "Loss is NaN"
+                    epoch_loss += batch_loss.item()
+
+                    (batch_loss / accumulate_steps).backward()
+
+                    if (i + 1) % accumulate_steps == 0:
+                        torch.nn.utils.clip_grad_norm_(
+                            self.model.parameters(), max_norm=1.0, norm_type=2
+                        )
+                        self.optimizer.step()
+                        self.optimizer.zero_grad()
+
+                if len(train_loader) % accumulate_steps != 0:
+                    torch.nn.utils.clip_grad_norm_(
+                        self.model.parameters(), max_norm=1.0, norm_type=2
+                    )
+                    self.optimizer.step()
+                    self.optimizer.zero_grad()
+
+                epoch_loss /= len(train_loader)
+
+                if (
+                    self.swa_model is not None
+                    and self.swa_scheduler is not None
+                    and self.swa_start is not None
+                    and epoch >= self.swa_start
+                ):
+                    self.swa_model.update_parameters(self.model)
+                    self.swa_scheduler.step()
+
+                postfix = {
+                    "Epoch": f"{epoch + 1}/{n_epochs}",
+                    "Train Loss": f"{epoch_loss:.4f}",
+                }
+                valid_metrics = {}
+
+                if valid_loader is not None:
+                    _, _, valid_metrics = self._evaluate(
+                        valid_loader, k=k, target=target
+                    )
+                    postfix["Val AR"] = f"{valid_metrics['AR']:.4f}"
+
+                if self.wandb is not None:
+                    wandb_recorder(
+                        wandb=self.wandb,
+                        epoch=epoch,
+                        train_loss=epoch_loss,
+                        valid_loss=0.0,  # the student has no ground-truth loss
+                        valid_metrics=valid_metrics,
+                    )
+
+                pbar.set_postfix(postfix)
+                pbar.update(1)
+
+        os.makedirs(f"model/{self.expr_name}", exist_ok=True)
+        torch.save(self.model.state_dict(), f"model/{self.expr_name}/{model_path}")
+
+        if self.swa_model is not None:
+            torch.save(
+                self.swa_model.state_dict(),
+                f"model/{self.expr_name}/swa_{model_path}",
+            )
+
+        print("Distillation complete.")

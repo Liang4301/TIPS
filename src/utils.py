@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from .constants import FEATURES
+
 warnings.filterwarnings("ignore")
 
 
@@ -26,25 +28,6 @@ def load_data(filepath: str) -> Dict[str, pd.DataFrame]:
         data = pickle.load(f)
 
     return data
-
-
-def build_sector_map(sector_data: pd.DataFrame) -> torch.Tensor:
-    sectors = sector_data["Sector"].to_numpy()
-    incidence_matrix_bool = sectors[:, np.newaxis] == sectors
-    incidence_matrix = torch.tensor(incidence_matrix_bool.astype(int))
-
-    assert torch.isnan(incidence_matrix).sum() == 0, (
-        "NaN values found in incidence matrix"
-    )
-
-    return incidence_matrix
-
-
-def get_sector_amount(sector_data: pd.DataFrame) -> np.ndarray:
-    sector_counts = sector_data["Sector"].value_counts().to_dict()
-    sector_amounts = sector_data["Sector"].map(sector_counts).to_numpy()
-
-    return sector_amounts
 
 
 def compute_trends(df: pd.DataFrame, windows: List[int]) -> pd.DataFrame:
@@ -334,51 +317,112 @@ def rolling_norm_sequence(
     )
 
 
-def wandb_recorder(
-    wandb, epoch, alpha, train_loss, valid_loss, valid_metrics, gate_dict=None
-) -> None:
+def prepare_market_data(
+    cfg: Any,
+    target: str,
+    data_path: str,
+    date_column: str,
+    features: Optional[List[str]] = None,
+) -> Tuple[Dict[str, Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]], List[str]]:
+    """
+    Load a single market and build its rolling-normalized train/valid/test arrays.
+
+    `data_path` and `date_column` are per-market and therefore passed in rather
+    than read off `cfg`.
+
+    Returns ({split: (feat, label, next_ret)}, test_dates), where feat.shape is
+    (n_dates - seq_len + 1, seq_len, n_stocks, n_feats) and next_ret is None for
+    the train split.
+    """
+    features = FEATURES if features is None else features
+    data = load_data(data_path)
+    train, valid, test = preprocess(
+        data,
+        cfg.ma_windows,
+        cfg.target_range,
+        date_column,
+        cfg.train_start,
+        cfg.val_start,
+        cfg.test_start,
+        cfg.test_end,
+        cfg.add_daily_norm,
+        norm_target=False,
+    )
+    assert len(train) > 0, "Train set is empty."
+    assert len(train) == len(valid) == len(test), (
+        "Train, valid, and test sets must have the same number of stocks."
+    )
+    test_dates = test[list(test.keys())[0]][date_column].values.tolist()
+
+    train_feat, train_label = get_array(train, features, target, False)
+    valid_feat, valid_label, valid_next_ret = get_array(valid, features, target, True)
+    test_feat, test_label, test_next_ret = get_array(test, features, target, True)
+
+    raw_splits = {
+        "train": (train_feat, train_label, None),
+        "valid": (valid_feat, valid_label, valid_next_ret),
+        "test": (test_feat, test_label, test_next_ret),
+    }
+    splits = {
+        split_name: rolling_norm_sequence(
+            feat,
+            label,
+            next_ret,
+            seq_len=cfg.seq_len,
+            norm_axis=0,
+            norm_index=cfg.norm_index,
+            norm_type=cfg.norm_type,
+        )
+        for split_name, (feat, label, next_ret) in raw_splits.items()
+    }
+
+    return splits, test_dates
+
+
+def dataloader_kwargs(batch_size: int) -> Dict[str, Any]:
+    num_workers = min(2, os.cpu_count() or 1)
+
+    return dict(
+        batch_size=batch_size,
+        num_workers=num_workers,
+        pin_memory=True,
+        persistent_workers=num_workers > 0,
+        prefetch_factor=2 if num_workers > 0 else None,
+    )
+
+
+def teacher_pred_path(output_dir: str, expr_name: str, split: str, seed: int) -> str:
+    """
+    Where a teacher's predictions for one split live.
+
+    The test split keeps its historical `pred_s{seed}.npy` name so that runs
+    predating the train/valid dumps stay readable.
+    """
+    filename = f"pred_s{seed}.npy" if split == "test" else f"pred_{split}_s{seed}.npy"
+
+    return os.path.join(output_dir, expr_name, filename)
+
+
+def wandb_recorder(wandb, epoch, train_loss, valid_loss, valid_metrics) -> None:
     """
     Log training metrics to WandB.
 
     Args:
         wandb: WandB instance
         epoch: Current epoch number
-        alpha: Alpha parameter value
         train_loss: Training loss
         valid_loss: Validation loss
         valid_metrics: Dictionary of validation metrics
-        gate_dict: Optional dictionary containing gate tensors with keys:
-                  'gate_sys', 'gate_unsys', 'final_gate'. If None, gate metrics are skipped.
     """
-    g_final, g_sys, g_unsys = None, None, None
     wandb_log = {
         "epoch": epoch,
-        "alpha": alpha,
         "train/loss": train_loss,
         "valid/loss": valid_loss,
     }
     for k, v in valid_metrics.items():
         wandb_log[f"valid/{k}"] = v
 
-    if gate_dict is not None:
-        g_sys = gate_dict["gate_sys"].detach()
-        g_unsys = gate_dict["gate_unsys"].detach()
-        g_final = gate_dict["final_gate"].detach()
-        wandb_log["Regime/Market_Mean"] = g_sys.mean().item()
-        wandb_log["Regime/Market_Std"] = g_sys.std().item()
-        wandb_log["Regime/Stock_Deviation_Magnitude"] = g_unsys.abs().mean().item()
-        wandb_log["Gate/Final_Saturation"] = (g_final - 0.5).abs().mean().item() * 2
-
     wandb.log(wandb_log)
-
-    if g_unsys is not None and g_final is not None and epoch % 100 == 0:
-        wandb.log(
-            {
-                "Gate/Distribution_Final": wandb.Histogram(g_final.cpu().numpy()),
-                "Gate/Distribution_Unsys": wandb.Histogram(g_unsys.cpu().numpy()),
-            },
-            step=epoch,
-        )
 
 
 class EarlyStopping:

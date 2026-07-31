@@ -1,0 +1,65 @@
+defaults:
+  - model_config@model_conf
+  - _self_
+
+wandb_project_name: "tips_student"
+wandb: true
+inference_only: false
+seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+markets:
+  - "csi300"
+  - "csi500"
+  - "ni225"
+  - "sp500"
+ma_windows:
+  - 5
+  - 10
+  - 20
+target_range: 5
+add_daily_norm: false
+seq_len: 20
+norm_index: 5
+norm_type: "std"
+device: "cuda"
+batch_size: 64
+full_batch_size: 256
+n_epochs: 20
+lr: 0.001
+k: 5
+train_start: "2008-01-04"
+val_start: "2020-01-01"
+test_start: "2021-01-01"
+test_end: "2024-12-30"
+
+# --- distillation ---
+student_model: "new_transformer"
+student_mask_type: "none"
+teacher_expr_template: "tips_teacher-{bias}_{market}"
+teacher_output_dir: "output"
+# Which teacher seeds get ensembled into the pseudo-label. Follows `seeds` by
+# default so that overriding seeds also narrows the teachers that are expected
+# to exist; override explicitly to ensemble a different set.
+teacher_seeds: ${seeds}
+pseudo_softmax: false
+pseudo_temperature: 1.0
+listnet_temperature: 0.01
+label_smoothing: 0.9
+swa_start: 10
+swa_lr: 0.001
+monitor_valid: true
+
+hydra:
+  job:
+    # Keep the launch directory so that data/, model/ and output/ stay relative
+    # to the repository root.
+    chdir: false
+  run:
+    dir: logs/${hydra.job.name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: logs/${hydra.job.name}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

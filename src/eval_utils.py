@@ -1,53 +1,7 @@
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 import numpy as np
 import torch
-
-
-def calculate_portfolio_returns(
-    predictions: List[np.ndarray],
-    next_ret: np.ndarray,
-    k: int,
-    prediction_windows: int,
-    hard_top_k: bool = True,
-) -> np.ndarray:
-    """
-    predictions.shape [b, s, t, a],
-    next_ret.shape [b, s, 1]
-
-    return.shape [batch,]
-    """
-    preds = np.array(predictions)
-    next_ret = next_ret.squeeze(-1)
-    batch, _, n_targets, _ = preds.shape
-    returns = np.zeros((n_targets, batch))
-
-    for t in range(n_targets):
-        spec_pred = preds[:, :, t, :]  # (b, s, a)
-        window_len = prediction_windows
-
-        for day in range(0, batch, window_len):
-            time_range = min(window_len, batch - day)
-            this_day_alphas = spec_pred[day]  # (s, a)
-            desc_indices = np.argsort(this_day_alphas, axis=0)[::-1]
-            top_k_stocks = list(set(desc_indices[:k].flatten().tolist()))
-            bottom_k_stocks = list(set(desc_indices[-k:].flatten().tolist()))
-            top_k_alphas = this_day_alphas[top_k_stocks].sum(axis=1)
-            bottom_k_alphas = this_day_alphas[bottom_k_stocks].sum(axis=1)
-
-            if hard_top_k:
-                top_k_alphas[np.argsort(top_k_alphas, axis=-1)][:-k] = -np.inf
-                bottom_k_alphas[np.argsort(bottom_k_alphas, axis=-1)][k:] = np.inf
-
-            weights_top = torch.tensor(top_k_alphas).softmax(-1).numpy()
-            weighted_returns_top = (
-                next_ret[day : day + time_range, top_k_stocks]
-                * weights_top[np.newaxis, :]
-            )
-            top_mean_return = np.sum(weighted_returns_top, axis=1)
-            returns[t, day : day + time_range] = top_mean_return
-
-    return returns.mean(axis=0)
 
 
 def calculate_portfolio_returns_sliding(
