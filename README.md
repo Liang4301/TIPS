@@ -11,7 +11,7 @@ Tien-Hao Chang
 
 ***Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2 (KDD)***
 
-Official code implementation of KDD 2026 paper: **Integrating Inductive Biases in Transformers via Distillation for Financial Time Series Forecasting**  
+Official code implementation of KDD 2026 paper: **Integrating Inductive Biases in Transformers via Distillation for Financial Time Series Forecasting** (Will change the official repo directory soon)  
 
 ## Setup
 
