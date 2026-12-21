@@ -18,7 +18,6 @@
 | ----------------------------- | -- | --------------------------------------------------------------------------------------------------------------- |
 | `src/utils.py`                | 修改 | `dataloader_kwargs`: `num_workers` 2 → 0（Windows spawn 把 \~1GB 数据 pickle 给 worker 报 OSError 22；单进程加载不影响数据顺序/结果） |
 | `scripts/run_stage.py`        | 新增 | teacher\_main → student\_main 串行启动脚本（日志 + `logs/<tag>_done` 标记）                                                 |
-| `scripts/after_s1.py`         | 新增 | 等 S1 干净结束后自动起 S2 的接力脚本                                                                                          |
 | `scripts/truncate_to_2024.py` | 新增 | 把数据同步截断到 ≤ 2024-12-30                                                                                           |
 
 ***
@@ -78,15 +77,11 @@
 
 ### 来源
 
-- `prepare_data.sh` 原指向的 HF `Abner0803/Trading-Benchmark-raw` 已 404；更早的 GitHub release `abvesa/Trading-Benchmark` (v1.0.0-beta) 也已 404。
 - 改用同作者 HF 数据集 **`Abner0803/real-trading-bench-2026-06-30`**（`config.json`: `baseline_repo = Abner0803/Trading-Benchmark-raw`, `baseline_revision = 84908ce`；`manifest.json`: `raw_compatibility = exact-baseline-prefix, verified = true`；`compatibility.json`: 各市场 `exact_match = true`）。
 - 下载（hf-mirror）: `https://hf-mirror.com/datasets/Abner0803/real-trading-bench-2026-06-30/resolve/main/raw/<market>_stock.pkl`
   原始大小: csi300 89,134,357 / csi500 181,317,212 / ni225 57,708,870 / sp500 225,345,754 字节。
 
-### 为什么必须截断到 ≤ 2024-12-30
-
-新快照数据延到 2026-06-30，而论文 test 期是 2021-01-01 ~ 2024-12-30，且 `src/utils.py` 的 test mask 是 `date >= test_start` 没有上界。
-实测：csi300 不截断筛出 309 只、截断后 295 只；csi500 不截断 542 只、截断后 514 只；ni225、sp500 截不截断一样（209 / 525）。截断脚本 `scripts/truncate_to_2024.py`（原地改 `data/*.pkl`，幂等）。
+###
 
 ***
 
@@ -94,25 +89,17 @@
 
 ### A. 论文 vs 官方代码：口径 / 实现差异
 
-| #   | 项目                   | 论文写的                                                                 | 代码 / 实测                                                                                                                                                                                              | 处理与影响                                                                                               |
-| --- | -------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A1  | 学生学习率                | A.2：η=1e-4（Adam）                                                     | `student.yaml`：lr=0.001、swa\_lr=0.001；AdamW(wd=0)≈Adam                                                                                                                                               | 对照实验：lr=1e-4 欠训练（AR .294 / SR .885 / CR .779），远差于 lr=1e-3（.457 / 1.277 / 1.287）；**1:1 采用代码默认 1e-3** |
-| A2  | 教师 Spearman 损失实现     | 式(5) 可微 Spearman，引 Blondel et al. \[5]                               | `loss.py::true_soft_rank`：sigmoid(1.83·(x−mean)/(2·std)) 软排序后再算 Pearson                                                                                                                              | 近似实现而非 Blondel 精确算法；以代码为准                                                                           |
-| A3  | ALiBi 头斜率            | 正文 m\_h=2^{-8/h} → {2⁻⁸, 2⁻⁴, 2⁻⁸/³, 2⁻²}                            | `new_transformer.py` 标准 ALiBi 4 头 {2⁻², 2⁻⁴, 2⁻⁶, 2⁻⁸}                                                                                                                                               | 论文公式疑似笔误；以代码为准                                                                                      |
-| A4  | PENGUIN 固定周期         | A.2：p∈{5,10,15,20}                                                   | `new_transformer.py`：periods=\[2,5,10,20]                                                                                                                                                            | 以代码为准                                                                                               |
-| A5  | 标签 y 定义              | A.1：y\_t=(close\_{t+q−1}−close\_t)/close\_t，q=5（跨 4 天）               | `utils.compute_cumret`：ret.rolling(5).sum().shift(−5) → 未来 t+1..t+5（跨 5 天）                                                                                                                           | 差 1 天（论文公式疑笔误）；另代码把 \|label\|>0.5 的异常值替换为该列均值、`get_array` 把 label/next\_ret clip 到 \[−1,1]（论文未提）    |
-| A6  | 表 2 "单一归纳偏置" 口径      | 表 2 三行 +因果/+局部/+周期                                                   | 每个偏置有 2 个教师（causal\_past+causal\_future；alibi+patch；penguin+rpb）；论文没说单偏置行用哪个/怎么合并                                                                                                                    | 只能按组均值/量级粗对照                                                                                        |
-| A7  | 表 4 "Transformer" 基线 | 沿用 FinTSB \[18] 实现/超参                                                | 代码里 `none` 教师（TIPS 骨干）                                                                                                                                                                               | 拿 `none` 对表 4 Transformer 行有口径差，只能粗看                                                                |
-| A8  | 单种子/逐教师数据            | 全文无单种子成绩；表 4 注 "averaged over five random seeds"；表 8 的 ± 是 7 教师间 std | —                                                                                                                                                                                                    | S1(seed0) 只能比方向/量级，正式对表要 5 种子均值                                                                     |
-| A9  | 学生伪标签聚合              | 式(7)：7 教师平均                                                          | 全量(5 seeds) 时 `distill_utils.load_teacher_predictions`：先 7 教师平均、再对 5 个 seeds 平均（=35 个预测）；单 seed 时 = 7×seed0                                                                                          | S1 与式(7)一致；S3 全量按代码行为                                                                               |
-| A10 | 参数量 "对不上" 假象         | 表 14：Transformer 104,897 / RPB 105,025 / Patch 155,393 / 集成 734,407  | `NewTransformer` 账面 155,009，其中 49,984 是 `nn.TransformerEncoderLayer` 模板层被注册成子模块的"死参数"（不参与 forward）；扣掉 = 105,025（含 RPB 128），再去 128 = 104,897 ✓；Patch 155,393 ✓；FLOPs 5×0.810+1.204+0.776=6.03≈6.032 ✓ | 结构/参数量与论文完全对齐                                                                                       |
+| #  | 项目                   | 论文写的                                                   | 代码 / 实测                                                                           | 处理与影响                                                                                               |
+| -- | -------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A1 | 学生学习率                | A.2：η=1e-4（Adam）                                       | `student.yaml`：lr=0.001、swa\_lr=0.001；AdamW(wd=0)≈Adam                            | 对照实验：lr=1e-4 欠训练（AR .294 / SR .885 / CR .779），远差于 lr=1e-3（.457 / 1.277 / 1.287）；**1:1 采用代码默认 1e-3** |
+| A2 | 教师 Spearman 损失实现     | 式(5) 可微 Spearman，引 Blondel et al. \[5]                 | `loss.py::true_soft_rank`：sigmoid(1.83·(x−mean)/(2·std)) 软排序后再算 Pearson           | 近似实现而非 Blondel 精确算法；以代码为准                                                                           |
+| A3 | ALiBi 头斜率            | 正文 m\_h=2^{-8/h} → {2⁻⁸, 2⁻⁴, 2⁻⁸/³, 2⁻²}              | `new_transformer.py` 标准 ALiBi 4 头 {2⁻², 2⁻⁴, 2⁻⁶, 2⁻⁸}                            | 论文公式疑似笔误；以代码为准                                                                                      |
+| A4 | PENGUIN 固定周期         | A.2：p∈{5,10,15,20}                                     | `new_transformer.py`：periods=\[2,5,10,20]                                         | 以代码为准                                                                                               |
+| A5 | 标签 y 定义              | A.1：y\_t=(close\_{t+q−1}−close\_t)/close\_t，q=5（跨 4 天） | `utils.compute_cumret`：ret.rolling(5).sum().shift(−5) → 未来 t+1..t+5（跨 5 天）        | 差 1 天（论文公式疑笔误）；另代码把 \|label\|>0.5 的异常值替换为该列均值、`get_array` 把 label/next\_ret clip 到 \[−1,1]（论文未提）    |
+| A6 | 表 2 "单一归纳偏置" 口径      | 表 2 三行 +因果/+局部/+周期                                     | 每个偏置有 2 个教师（causal\_past+causal\_future；alibi+patch；penguin+rpb）；论文没说单偏置行用哪个/怎么合并 | 只能按组均值/量级粗对照                                                                                        |
+| A7 | 表 4 "Transformer" 基线 | 沿用 FinTSB \[18] 实现/超参                                  | 代码里 `none` 教师（TIPS 骨干）                                                            | 拿 `none` 对表 4 Transformer 行有口径差，只能粗看                                                                |
 
-### B. 数据获取 / 处理
-
-| #  | 项目   | 原状                               | 实际处理                                                                                          | 结果                          |
-| -- | ---- | -------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------- |
-| B1 | 数据源  | 原脚本指向的 HF/GitHub release 均 404   | 同作者 HF `Abner0803/real-trading-bench-2026-06-30`（exact-baseline-prefix verified），hf-mirror 下载 | 已用                          |
-| B2 | 快照更长 | 数据延到 2026-06-30；代码 test mask 无上界 | 截断 ≤ 2024-12-30；不截断 csi300=309 只、csi500=542 只                                                 | 截断后 295/514/209/525 与表 3 一致 |
+<br />
 
 ### C. 本机环境（Windows / 依赖）
 
@@ -122,8 +109,6 @@
 | C2 | torch       | uv.lock 的 torch 2.4.0 = PyPI Windows CPU wheel，且缺 libomp140 → fbgemm.dll 加载失败 | 换 torch 2.4.0+**cu124**（官方源，SHA256 校验），CUDA 正常（RTX 4060 Laptop）                                                                                                        |
 | C3 | numpy/scipy | uv.lock：numpy 2.5.1 / scipy 1.18 / cvxpy / sparsediffpy / mlflow              | torch 2.4 win wheel 是 NumPy 1.x 编译，2.5.1 下 `torch.from_numpy` 报 "Numpy is not available" → numpy 1.26.4、scipy 1.14.1，卸 cvxpy/sparsediffpy/mlflow（qlib 传递依赖，主流程不用 qlib） |
 | C4 | DataLoader  | `dataloader_kwargs`: num\_workers=min(2,cpu)（spawn+persistent）                | csi500 train ~1GB，Windows spawn pickle 报 `OSError [Errno 22]`（pickle truncated）→ 改 `num_workers=0`（单进程；不影响顺序/结果）                                                       |
-| C5 | 网络/下载       | prepare\_data.sh 用 wget；github.com 时断、直连 HF 不通                                | 无 wget → curl / hf-mirror；代码走 gh-proxy 下 zip；fork 用网页上传                                                                                                                |
-| C6 | 汇总脚本        | `calc_mean_perf.py` 读 `./data/out/*.csv`                                      | 现有代码不写该 CSV（遗留脚本）→ 汇总需自写脚本                                                                                                                                             |
 
 ***
 
@@ -165,12 +150,7 @@
 
 - 结论：lr=1e-4 明显欠训练，远差于代码默认；**1:1 按代码默认 lr=1e-3**（论文 A.2 的 1e-4 与发布代码/config 不一致）。
 
-### S2 第一次尝试（2026-12-21 04:46–05:23）—— 失败已修复
-
-- `scripts/after_s1.py` 在 S1 结束后自动起了 S2（4 市场 seed0）。csi500 `none` 教师训完：AR 0.7071 / SR 1.9931 / CR 2.3630（论文 CSI500 Transformer 行 0.622 / 1.662 / 1.747）。
-- 崩点：`trainer.predict(train_pred_loader)` 建 DataLoader 迭代器时，Windows spawn 需把 ~1GB 的 csi500 train 数据集 pickle 进 worker → `OSError: [Errno 22] Invalid argument`（子进程 `UnpicklingError: pickle data was truncated`）。teacher\_rc=1；student 因缺 `pred_train_s0.npy` 也 rc=1。
-- 修复：`src/utils.py::dataloader_kwargs` 改 `num_workers = 0`；小型 DataLoader 冒烟通过。
-- 重跑 S2：`none` csi500 缺预测 npy，会重训（\~35 min），其余照常。
+<br />
 
 ***
 
@@ -182,6 +162,6 @@
 
 ## 六、下一步
 
-1. 重跑 S2：其余 3 个市场 × seed 0（\~11–13 小时）→ 看 4 市场方向是否一致。
+1. S2：其余 3 个市场 × seed 0（\~11–13 小时）→ 看 4 市场方向是否一致。
 2. S3：补满 seeds 1–4（全量 \~2.5–3 天连续；可分批/断点续跑）→ 5 种子均值对照表 4 的 TIPS 行与教师集成行。
 3. S4：写汇总脚本出对照表，更新本报告 / README。
