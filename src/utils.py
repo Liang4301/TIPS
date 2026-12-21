@@ -380,7 +380,7 @@ def prepare_market_data(
 
 
 def dataloader_kwargs(batch_size: int) -> Dict[str, Any]:
-    num_workers = min(2, os.cpu_count() or 1)
+    num_workers = 0
 
     return dict(
         batch_size=batch_size,
