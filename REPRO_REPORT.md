@@ -21,8 +21,6 @@
 | `scripts/run_stage.py`        | 新增 | teacher\_main → student\_main 串行启动脚本（日志 + `logs/<tag>_done` 标记）                                                 |
 | `scripts/truncate_to_2024.py` | 新增 | 把数据同步截断到 ≤ 2024-12-30                                                                                           |
 | `scripts/after_s1.py`         | 新增 | S1 结束后自动起 S2 的接力脚本 |
-| `scripts/win_watcher.sh`      | 新增 | 通用“边界停”守护：剩余时间不够下一个教师/学生就杀本线并退出，到 deadline 硬停 |
-| `scripts/overnight_driver.sh` | 新增 | 通宵串行 driver：csi500 → ni225 → sp500 逐段 run_stage + 守护 |
 
 ***
 
