@@ -35,8 +35,29 @@ def build_model_config(cfg: DictConfig, model_name: str, mask_type: str) -> dict
     mconf = OmegaConf.to_container(cfg.model_conf[model_name], resolve=True)
     assert isinstance(mconf, dict), f"Unknown model config: {model_name}"
 
+    if mask_type.endswith("_det"):
+        mask_type = mask_type[:-4]
+
     if model_name == "new_transformer":
         mconf["mask_type"] = mask_type
+    elif model_name in (
+        "scale_transformer",
+        "bias_transformer",
+        "resmlp_transformer",
+    ):
+        mconf["mask_type"] = "none"
+    elif model_name == "cs_gate_transformer":
+        mconf["mask_type"] = "none"
+        if mask_type.endswith("_noise"):
+            mconf["state_mode"] = "same_noise"
+        elif mask_type.endswith("_rand"):
+            mconf["state_mode"] = "rand"
+        elif mask_type.endswith("_const"):
+            mconf["state_mode"] = "const"
+        elif mask_type.endswith("_placebo"):
+            mconf["state_mode"] = "roll"
+        else:
+            mconf["state_mode"] = "same"
     elif model_name == "patch_transformer":
         mconf["seq_len"] = cfg.seq_len
 
@@ -102,10 +123,15 @@ def main(cfg: DictConfig) -> None:
                 seed_all(seed)
                 dl_kwargs = dataloader_kwargs(cfg.batch_size)
                 train_dataset = TSDataset(roll_train_feat, roll_train_label, None)
+                train_loader_kwargs = dict(dl_kwargs)
+                if os.environ.get("TIPS_DET_SHUFFLE"):
+                    gen = torch.Generator()
+                    gen.manual_seed(seed)
+                    train_loader_kwargs["generator"] = gen
                 train_loader = DataLoader(
                     train_dataset,
                     shuffle=True,
-                    **dl_kwargs,
+                    **train_loader_kwargs,
                 )
                 # Ordered copy of the train split: stage 2 consumes these
                 # predictions as pseudo-labels, so row order must be preserved.
