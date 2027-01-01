@@ -54,3 +54,37 @@ new_transformer:
   num_heads: 4
   dropout: 0.0
   mask_type: "causal_rpb"
+cs_gate_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+  mask_type: "none"
+  state_mode: "same"
+  state_noise: 0.5
+scale_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+  mask_type: "none"
+bias_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+  mask_type: "none"
+resmlp_transformer:
+  input_dim: 8
+  output_dim: 1
+  hidden_dim: 64
+  num_layers: 2
+  num_heads: 4
+  dropout: 0.0
+  mask_type: "none"
